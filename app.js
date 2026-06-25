@@ -3,6 +3,8 @@
    データはこの端末の localStorage にのみ保存される
    ============================================================ */
 
+const APP_VERSION = 'ver.1.2.0';
+
 const LS_LEDGERS = 'cb_ledgers';
 const LS_CURRENT = 'cb_current';
 const LS_VIEW    = 'cb_view';
@@ -571,6 +573,7 @@ function importBackup(fileInput){
 /* ── init ── */
 function init(){
   loadAll();
+  document.getElementById('header-ver').textContent = APP_VERSION;
   // 起動時は一覧を表示（帳簿が無ければ空状態の一覧）
   if(!getCurrentLedger()) currentId = ledgers[0] ? ledgers[0].id : null;
   renderView();
