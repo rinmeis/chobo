@@ -5,9 +5,11 @@
 
 const LS_LEDGERS = 'cb_ledgers';
 const LS_CURRENT = 'cb_current';
+const LS_VIEW    = 'cb_view';
 
 let ledgers = [];
 let currentId = null;
+let currentView = 'list';   // 'list' | 'detail'
 let _idc = 0;
 
 function uid(prefix){
@@ -19,10 +21,12 @@ function loadAll(){
   try{ ledgers = JSON.parse(localStorage.getItem(LS_LEDGERS) || '[]'); }catch(e){ ledgers = []; }
   if(!Array.isArray(ledgers)) ledgers = [];
   currentId = localStorage.getItem(LS_CURRENT) || (ledgers[0] && ledgers[0].id) || null;
+  currentView = localStorage.getItem(LS_VIEW) || 'list';
 }
 function saveAll(){
   localStorage.setItem(LS_LEDGERS, JSON.stringify(ledgers));
   if(currentId) localStorage.setItem(LS_CURRENT, currentId);
+  localStorage.setItem(LS_VIEW, currentView);
 }
 function getCurrentLedger(){
   return ledgers.find(l => l.id === currentId) || null;
@@ -89,8 +93,40 @@ function withFocusPreserved(fn){
 }
 
 /* ── generic modal (replaces native prompt/confirm/alert) ── */
+let _modalResolve = null;   // 現在開いているモーダルのresolver
+let _modalIsInput = false;
+let _modalWired = false;
+
+function wireModalOnce(){
+  if(_modalWired) return;
+  _modalWired = true;
+  const okBtn = document.getElementById('modal-ok');
+  const cancelBtn = document.getElementById('modal-cancel');
+  const inputEl = document.getElementById('modal-input');
+  const overlay = document.getElementById('modal-overlay');
+  okBtn.addEventListener('click', () => settleModal(_modalIsInput ? inputEl.value : true));
+  cancelBtn.addEventListener('click', () => settleModal(_modalIsInput ? null : false));
+  inputEl.addEventListener('keydown', e => {
+    if(e.key === 'Enter'){ e.preventDefault(); settleModal(_modalIsInput ? inputEl.value : true); }
+    else if(e.key === 'Escape'){ settleModal(_modalIsInput ? null : false); }
+  });
+  // 背景タップでキャンセル（シート部分のタップは無視）
+  overlay.addEventListener('click', e => { if(e.target === overlay) settleModal(_modalIsInput ? null : false); });
+}
+function settleModal(result){
+  if(!_modalResolve) return;          // 既に閉じている＝多重発火を無視
+  const resolve = _modalResolve;
+  _modalResolve = null;
+  document.getElementById('modal-overlay').classList.remove('open');
+  resolve(result);
+}
 function showModal({ title, message, input, defaultValue, okText, cancelText, danger, hideCancel }){
+  wireModalOnce();
+  // 既存のモーダルが開いていればキャンセル扱いで閉じてから開き直す
+  if(_modalResolve) settleModal(_modalIsInput ? null : false);
   return new Promise(resolve => {
+    _modalResolve = resolve;
+    _modalIsInput = !!input;
     const overlay = document.getElementById('modal-overlay');
     document.getElementById('modal-title').textContent = title || '';
     const msgRow = document.getElementById('modal-message-row');
@@ -108,23 +144,6 @@ function showModal({ title, message, input, defaultValue, okText, cancelText, da
     okBtn.classList.toggle('danger', !!danger);
     overlay.classList.add('open');
     if(input) setTimeout(() => { inputEl.focus(); inputEl.select(); }, 30);
-
-    function cleanup(result){
-      overlay.classList.remove('open');
-      okBtn.removeEventListener('click', onOk);
-      cancelBtn.removeEventListener('click', onCancel);
-      inputEl.removeEventListener('keydown', onKeydown);
-      resolve(result);
-    }
-    function onOk(){ cleanup(input ? inputEl.value : true); }
-    function onCancel(){ cleanup(input ? null : false); }
-    function onKeydown(e){
-      if(e.key === 'Enter'){ e.preventDefault(); onOk(); }
-      else if(e.key === 'Escape'){ onCancel(); }
-    }
-    okBtn.addEventListener('click', onOk);
-    cancelBtn.addEventListener('click', onCancel);
-    inputEl.addEventListener('keydown', onKeydown);
   });
 }
 function askText(title, defaultValue){
@@ -137,49 +156,99 @@ function showAlert(title, message){
   return showModal({ title, message, hideCancel: true });
 }
 
-/* ── ledger management ── */
-function renderLedgerSelect(){
-  const sel = document.getElementById('ledger-select');
-  sel.innerHTML = ledgers.map(l =>
-    `<option value="${esc(l.id)}" ${l.id===currentId?'selected':''}>${esc(l.name)}</option>`
-  ).join('');
-}
-function onLedgerSelect(id){
-  currentId = id;
+/* ── view navigation ── */
+function showList(){
+  currentView = 'list';
   saveAll();
-  render();
+  renderView();
+}
+function openLedger(id){
+  currentId = id;
+  currentView = 'detail';
+  saveAll();
+  renderView();
+}
+function renderView(){
+  const listScreen = document.getElementById('screen-list');
+  const detailScreen = document.getElementById('screen-detail');
+  if(currentView === 'detail' && getCurrentLedger()){
+    listScreen.classList.remove('active');
+    detailScreen.classList.add('active');
+    render();
+  } else {
+    currentView = 'list';
+    detailScreen.classList.remove('active');
+    listScreen.classList.add('active');
+    renderList();
+  }
+  window.scrollTo(0, 0);
+}
+
+/* ── ledger management ── */
+function formatDate(ts){
+  if(!ts) return '';
+  const d = new Date(ts);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}/${p(d.getMonth()+1)}/${p(d.getDate())}`;
+}
+function renderList(){
+  const wrap = document.getElementById('ledger-cards');
+  if(ledgers.length === 0){
+    wrap.innerHTML = '<div class="list-empty">帳簿がありません。<br>「新しい帳簿を作成」から始めましょう。</div>';
+    return;
+  }
+  const sorted = [...ledgers].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  wrap.innerHTML = sorted.map(l => {
+    const income = calcTableTotal(l.income, l);
+    const expense = calcTableTotal(l.expense, l);
+    const balance = income - expense;
+    return `
+    <div class="ledger-card" onclick="openLedger('${l.id}')">
+      <div class="ledger-card-body">
+        <div class="ledger-card-name">${esc(l.name)}</div>
+        <div class="ledger-card-stats">
+          <span class="lc-stat lc-income">収入 <b>${formatYen(income)}</b></span>
+          <span class="lc-stat lc-expense">支出 <b>${formatYen(expense)}</b></span>
+          <span class="lc-stat lc-balance">残金 <b class="${balance<0?'negative':''}">${formatYen(balance)}</b></span>
+        </div>
+        <div class="ledger-card-meta">更新: ${formatDate(l.updatedAt)}</div>
+      </div>
+      <div class="ledger-card-ops">
+        <button class="icon-btn" title="名前を変更" onclick="event.stopPropagation();renameLedger('${l.id}')"><i class="ti ti-edit"></i></button>
+        <button class="icon-btn" title="削除" onclick="event.stopPropagation();deleteLedger('${l.id}')"><i class="ti ti-trash"></i></button>
+      </div>
+      <i class="ti ti-chevron-right ledger-card-arrow"></i>
+    </div>`;
+  }).join('');
 }
 async function newLedger(){
   const name = await askText('新しい帳簿の名前を入力してください', '新しい帳簿');
   if(name === null) return;
-  createLedger(name.trim() || '新しい帳簿');
-  renderLedgerSelect();
-  render();
+  const l = createLedger(name.trim() || '新しい帳簿');
+  openLedger(l.id);   // 作成したらそのまま開く
 }
-async function renameLedger(){
-  const l = getCurrentLedger();
+async function renameLedger(id){
+  const l = id ? ledgers.find(x => x.id === id) : getCurrentLedger();
   if(!l) return;
   const name = await askText('帳簿名を変更', l.name);
   if(name === null) return;
   l.name = name.trim() || l.name;
   l.updatedAt = Date.now();
   saveAll();
-  renderLedgerSelect();
-  render();
+  renderView();
 }
-async function deleteLedger(){
-  const l = getCurrentLedger();
+async function deleteLedger(id){
+  const l = id ? ledgers.find(x => x.id === id) : getCurrentLedger();
   if(!l) return;
   const ok = await askConfirm('帳簿を削除', `帳簿「${l.name}」を削除します。元に戻せません。よろしいですか？`, true);
   if(!ok) return;
+  const wasCurrent = (l.id === currentId);
   ledgers = ledgers.filter(x => x.id !== l.id);
-  currentId = ledgers[0] ? ledgers[0].id : null;
-  if(!currentId){
-    createLedger('新しい帳簿');
-  }
+  if(wasCurrent) currentId = ledgers[0] ? ledgers[0].id : null;
+  // 帳簿を消したら一覧へ戻す（残り0でも一覧に空状態を表示）
+  currentView = 'list';
   saveAll();
-  renderLedgerSelect();
-  render();
+  renderView();
 }
 
 /* ── row management ── */
@@ -351,6 +420,7 @@ function renderSubledgers(ledger){
 function render(){
   const l = getCurrentLedger();
   if(!l) return;
+  document.getElementById('detail-title').textContent = l.name;
   const incomeTotal = calcTableTotal(l.income, l);
   const expenseTotal = calcTableTotal(l.expense, l);
   const balance = incomeTotal - expenseTotal;
@@ -486,10 +556,9 @@ function importBackup(fileInput){
       if(!ok) return;
       ledgers = data.ledgers;
       currentId = data.currentId || (ledgers[0] && ledgers[0].id) || null;
-      if(ledgers.length === 0) createLedger('新しい帳簿');
+      currentView = 'list';   // 読み込み後は一覧を表示
       saveAll();
-      renderLedgerSelect();
-      render();
+      renderView();
       await showAlert('読み込み完了', 'バックアップを読み込みました。');
     }catch(err){
       await showAlert('読み込み失敗', 'ファイルが正しい帳簿バックアップ（.json）か確認してください。');
@@ -502,9 +571,8 @@ function importBackup(fileInput){
 /* ── init ── */
 function init(){
   loadAll();
-  if(ledgers.length === 0) createLedger('新しい帳簿');
-  if(!getCurrentLedger()) currentId = ledgers[0].id;
-  renderLedgerSelect();
-  render();
+  // 起動時は一覧を表示（帳簿が無ければ空状態の一覧）
+  if(!getCurrentLedger()) currentId = ledgers[0] ? ledgers[0].id : null;
+  renderView();
 }
 window.addEventListener('DOMContentLoaded', init);
