@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="帳簿">
+<title>帳簿</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="header-row">
+      <i class="ti ti-book-2 header-logo"></i>
+      <select id="ledger-select" class="ledger-select" onchange="onLedgerSelect(this.value)"></select>
+      <div class="header-actions">
+        <button class="icon-btn" onclick="newLedger()" title="新規帳簿"><i class="ti ti-plus"></i></button>
+        <button class="icon-btn" onclick="renameLedger()" title="名前を変更"><i class="ti ti-edit"></i></button>
+        <button class="icon-btn" onclick="deleteLedger()" title="この帳簿を削除"><i class="ti ti-trash"></i></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Summary -->
+  <div class="summary-bar">
+    <div class="summary-card income">
+      <div class="summary-label">収入合計</div>
+      <div class="summary-value" id="sum-income">¥0</div>
+    </div>
+    <div class="summary-card expense">
+      <div class="summary-label">支出合計</div>
+      <div class="summary-value" id="sum-expense">¥0</div>
+    </div>
+    <div class="summary-card balance">
+      <div class="summary-label">残金</div>
+      <div class="summary-value" id="sum-balance">¥0</div>
+    </div>
+  </div>
+
+  <!-- Export -->
+  <div class="export-bar">
+    <button class="btn-export" onclick="exportCSV()"><i class="ti ti-file-text"></i>CSV出力</button>
+    <button class="btn-export" onclick="exportXLSX()"><i class="ti ti-file-spreadsheet"></i>Excel出力</button>
+    <span class="export-spacer"></span>
+    <button class="btn-export ghost" onclick="exportBackup()"><i class="ti ti-database-export"></i>バックアップ保存</button>
+    <button class="btn-export ghost" onclick="document.getElementById('import-file').click()"><i class="ti ti-database-import"></i>バックアップ読込</button>
+    <input type="file" id="import-file" accept=".json" style="display:none" onchange="importBackup(this)">
+  </div>
+
+  <main class="main">
+
+    <section class="ledger-section">
+      <h2 class="section-title income-title"><i class="ti ti-circle-plus"></i>収入の部</h2>
+      <div class="table-wrap"><table class="data-table" id="table-income"></table></div>
+      <button class="btn-add-row" onclick="addRow('income')"><i class="ti ti-plus"></i>行を追加</button>
+    </section>
+
+    <section class="ledger-section">
+      <h2 class="section-title expense-title"><i class="ti ti-circle-minus"></i>支出の部</h2>
+      <div class="table-wrap"><table class="data-table" id="table-expense"></table></div>
+      <div class="add-row-buttons">
+        <button class="btn-add-row" onclick="addRow('expense')"><i class="ti ti-plus"></i>行を追加</button>
+        <button class="btn-add-row btn-add-sub" onclick="addExpenseRowWithSubledger()"><i class="ti ti-folder-plus"></i>サブ帳簿付きの行を追加</button>
+      </div>
+    </section>
+
+    <section class="ledger-section" id="section-subledgers"></section>
+
+  </main>
+
+  <div class="footer-note">データはこの端末のブラウザ内にのみ保存されます。他の端末や共有のためには「バックアップ保存」を使ってください。</div>
+
+</div>
+
+<!-- ══ GENERIC MODAL (replaces native prompt/confirm/alert for iOS standalone compatibility) ══ -->
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal-sheet">
+    <div class="modal-sheet-inner">
+      <div class="modal-title" id="modal-title"></div>
+      <div class="form-row" id="modal-message-row" style="display:none">
+        <div class="modal-message" id="modal-message"></div>
+      </div>
+      <div class="form-row" id="modal-input-row" style="display:none">
+        <input class="form-input" id="modal-input" type="text">
+      </div>
+      <div class="modal-actions">
+        <button class="btn-cancel" id="modal-cancel">キャンセル</button>
+        <button class="btn-save" id="modal-ok">OK</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
